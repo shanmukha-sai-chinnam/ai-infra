@@ -1,0 +1,12 @@
+[submodule "01-gpu-cluster-blueprint"]
+	path = 01-gpu-cluster-blueprint
+	url = https://github.com/shanmukha-sai-chinnam/production-gpu-cluster-blueprint.git
+[submodule "02-llm-serving-stack"]
+	path = 02-llm-serving-stack
+	url = https://github.com/shanmukha-sai-chinnam/high-performance-llm-serving-stack.git
+[submodule "03-distributed-finetuning"]
+	path = 03-distributed-finetuning
+	url = https://github.com/shanmukha-sai-chinnam/distributed-finetuning-pipeline.git
+[submodule "04-production-reliability-finops"]
+	path = 04-production-reliability-finops
+	url = https://github.com/shanmukha-sai-chinnam/production-reliability-finops.git

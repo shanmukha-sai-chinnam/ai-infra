@@ -1,0 +1,34 @@
+[project]
+name = "ai-infra"
+version = "0.1.0"
+description = "AI Infrastructure Mastery Roadmap Local-First Testing & Simulation Suite"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "prometheus-client>=0.21.0",
+    "httpx>=0.28.0",
+    "pydantic>=2.10.0",
+    "locust>=2.32.0",
+    "boto3>=1.35.0",
+    "rich>=13.9.0",
+    "typer>=0.15.0",
+    "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "ruff>=0.8.0",
+]
+training = [
+    "ray[default]>=2.40.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+markers = ["gpu: requires CUDA GPU hardware"]
