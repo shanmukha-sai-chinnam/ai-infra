@@ -1,0 +1,14 @@
+# Scoped Trivy misconfiguration exceptions with explicit engineering justifications.
+# Every entry is pinned to a specific rule ID and exact file path so regressions
+# elsewhere continue to fail `trivy config --exit-code 1`.
+misconfigurations:
+  # Pre-existing CUDA vector_add sample image (GPU host benchmark utility only, not deployed to K8s).
+  - id: DS-0002
+    paths:
+      - "01-gpu-cluster-blueprint/system/cuda/Dockerfile"
+
+  # EC2 Node Termination Handler requires hostNetwork: true so IMDSv2 token PUT requests
+  # stay within the enforced http_put_response_hop_limit=1 boundary (verified by test_k8s_security_and_network_policies).
+  - id: KSV-0009
+    paths:
+      - "04-production-reliability-finops/spot/spot-termination-handler.yaml"

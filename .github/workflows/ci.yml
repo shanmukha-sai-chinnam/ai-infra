@@ -1,0 +1,87 @@
+name: Workspace Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: 1.11.0
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: OpenTofu Format, Validate & TFLint
+        run: |
+          tofu -chdir=01-gpu-cluster-blueprint/terraform fmt -check -recursive
+          tofu -chdir=01-gpu-cluster-blueprint/terraform init -backend=false
+          tofu -chdir=01-gpu-cluster-blueprint/terraform validate
+          tflint --chdir=01-gpu-cluster-blueprint/terraform
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Go EPP Vet & Race Tests
+        run: |
+          cd 02-llm-serving-stack/gateways/gaie-llm-d/epp-go
+          go vet ./...
+          go test -v -race ./...
+
+      - name: Kubernetes Schema Validation (kubeconform)
+        run: |
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7
+          kubeconform -strict -ignore-missing-schemas -ignore-filename-pattern '.*(values\.yaml|dashboard\.json)$' -summary 01-gpu-cluster-blueprint/k8s/ 01-gpu-cluster-blueprint/local/mock-dcgm/daemonset.yaml
+          kubeconform -strict -ignore-missing-schemas -summary 02-llm-serving-stack/engines/ 02-llm-serving-stack/gateways/ 02-llm-serving-stack/scaling/ 02-llm-serving-stack/k8s/
+          kubeconform -strict -ignore-missing-schemas -ignore-filename-pattern 'kuberay-values\.yaml' -summary 03-distributed-finetuning/ray/ 03-distributed-finetuning/storage/
+          kubeconform -strict -ignore-missing-schemas -summary 04-production-reliability-finops/spot/spot-termination-handler.yaml 04-production-reliability-finops/security/k8s-network-policies.yaml
+
+      - uses: aquasecurity/setup-trivy@v0.2.3
+
+      - name: Security & Misconfiguration Scan (Trivy)
+        run: |
+          trivy config --skip-version-check --exit-code 1 --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml .
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Python Dependencies
+        run: pip install fastapi uvicorn prometheus-client httpx pydantic boto3 locust pyyaml pytest ruff
+
+      - name: Validate Workspace, Lint & Test All Phases
+        run: |
+          ruff check 01-gpu-cluster-blueprint 02-llm-serving-stack 03-distributed-finetuning 04-production-reliability-finops shared
+          python3 shared/scripts/validate-workspace.py
+          while IFS= read -r -d '' shfile; do bash -n "$shfile"; done < <(find . -maxdepth 4 -name '*.sh' -not -path '*/.git/*' -print0)
+          bash 01-gpu-cluster-blueprint/tests/validate_manifests.sh
+          (cd 01-gpu-cluster-blueprint && pytest -v tests/)
+          (cd 02-llm-serving-stack && pytest -v tests/)
+          (cd 03-distributed-finetuning && pytest -v tests/)
+          (cd 04-production-reliability-finops && pytest -v tests/)
+
+      - name: Local Smoke Checks
+        run: |
+          python3 01-gpu-cluster-blueprint/system/triton/fused_rmsnorm_rope.py --hidden-dim 1024 --tokens 512 --dtype bf16
+          python3 02-llm-serving-stack/benchmarks/kv_cache_planner.py --model llama-3.3-70b --gpu gb200-192gb --tp 4 --weight-quant nvfp4 --kv-dtype fp8
+          python3 03-distributed-finetuning/pipeline/memory_estimator.py --params-b 8.03 --dp 8 --precision mxfp8 --compare-all
+          tmpdir=$(mktemp -d) && trap 'rm -rf "$tmpdir"' EXIT && python3 03-distributed-finetuning/pipeline/orchestrator.py --workdir "$tmpdir" --version v1.1.0 --fuzzy-dedup
+          tmpdir=$(mktemp -d) && trap 'rm -rf "$tmpdir"' EXIT && python3 03-distributed-finetuning/pipeline/orchestrator.py --workdir "$tmpdir" --version v1.2.0 --mode grpo --min-rlvr 0.5
+          python3 04-production-reliability-finops/finops/cost-per-token-calculator.py --compare-all --include-next-gen --quant nvfp4
+          python3 04-production-reliability-finops/security/gateway_pipeline.py --prompt "Summarize inference latency for ops@example.com." --tenant tenant-smoke
